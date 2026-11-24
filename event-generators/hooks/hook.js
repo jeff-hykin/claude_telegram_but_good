@@ -71,6 +71,20 @@ dbg(
     "session:", data?.session_id ?? null,
 )
 
+// Jeff's standing code rules gate `git commit`/`git push` right here, without the daemon, so a slow or
+// restarting daemon can't skip them (lib/standards-gate.js). Fails open on any error.
+if (data?.hook_event_name === "PreToolUse" && data?.tool_name === "Bash" && /\bgit\b/.test(data?.tool_input?.command ?? "")) {
+    try {
+        const { standardsGate } = await versionedImport("../../lib/standards-gate.js", import.meta)
+        const reason = await standardsGate({ command: data.tool_input.command, cwd: data.cwd, sessionId: data.session_id })
+        if (reason) {
+            console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }))
+        }
+    } catch (e) {
+        dbg("HOOK", "standards gate failed (allowing):", e)
+    }
+}
+
 // Two tools need the daemon's answer before Claude runs them, so for
 // these we wait for a decision frame and, if told to, emit a PreToolUse
 // "deny" that blocks the call and shows the reason to the model. Every
