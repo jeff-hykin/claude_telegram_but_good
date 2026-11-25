@@ -610,3 +610,10 @@ Deno.test("cli-command: cancel_long_task reports a missing task and an uncancell
     const noId = handle({ kind: "cancel_long_task", payload: {}, _conn: fakeConn(), ts: 1 }, coreWithTasks())
     assertEquals(effectsOfType(noId, "ipc_respond")[0].message.ok, false)
 })
+
+Deno.test("cli-command: tell_session to a sessionless topic wakes it without --wake", () => {
+    const core = makeCore({ chatState: { commandCenter: { topicNames: { "77": "R1" }, threadMap: {}, topicMap: {} } } })
+    const action = handle({ kind: "tell_session", payload: { target: "R1", text: "hi" }, _conn: fakeConn() }, core)
+    assertEquals(effectsOfType(action, "spawn_dtach_session").length, 1)
+    assertEquals(effectsOfType(action, "ipc_respond")[0].message.ok, true)
+})

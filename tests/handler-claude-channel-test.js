@@ -504,3 +504,32 @@ Deno.test("claude-channel: a second long task is refused while one is live", () 
     assertEquals(responses.length, 1)
     assertEquals(responses[0].message.result.isError, true)
 })
+
+// tell_session to a topic with no live session wakes it (R1, 2026-11-25)
+function sessionlessTopicCore() {
+    return makeCore({
+        chatState: { commandCenter: { topicNames: { "77": "R1", "19": "m20" }, threadMap: { "19": "sess-1" }, topicMap: { "sess-1": "19" } } },
+        chatSessions: { "sess-1": { id: "sess-1", _conn: fakeConn("me") } },
+    })
+}
+
+for (const target of ["topic:R1", "cbg:R1", "r1"]) {
+    Deno.test(`claude-channel: tell_session ${target} with no live session starts one and queues the message for it`, () => {
+        const action = handle(makeEvent("tell_session", { target, text: "hello R1" }), sessionlessTopicCore())
+        const spawn = effectsOfType(action, "spawn_dtach_session")
+        assertEquals(spawn.length, 1)
+        assertEquals(spawn[0].topicName, "R1")
+        const queue = get(action, "stateChanges.chatState.messageQueue")
+        assertEquals(queue.length, 1)
+        assertEquals(queue[0].targetSessionId, spawn[0].sessionId)
+        assert(queue[0].content.includes("hello R1"))
+        assert(queue[0].content.includes('tell_session target="sess-1"'))
+        assertEquals(effectsOfType(action, "write_inbox").length, 0)
+    })
+}
+
+Deno.test("claude-channel: tell_session to a name that is no topic still goes to its inbox", () => {
+    const action = handle(makeEvent("tell_session", { target: "my_cli", text: "hi" }), sessionlessTopicCore())
+    assertEquals(effectsOfType(action, "spawn_dtach_session").length, 0)
+    assertEquals(effectsOfType(action, "write_inbox").length, 1)
+})

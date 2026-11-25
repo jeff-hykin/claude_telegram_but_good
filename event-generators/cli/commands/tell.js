@@ -12,21 +12,19 @@ const c = colors
 export async function runTell(args) {
     // --que can appear anywhere: filter it out of the positional args.
     const queueUntilIdle = args.includes("--que") || args.includes("--queue")
-    // --wake: a topic with no live session gets a fresh one (like an interval hook delivery) instead of an error
-    const wake = args.includes("--wake")
+    // --wake is accepted for old callers; a topic with no live session is now always woken
     const positional = args.filter(a => a !== "--que" && a !== "--queue" && a !== "--wake")
 
     if (positional.length < 2) {
         console.log()
-        console.log(c.bold.white("  Usage:") + c.dim(" cbg tell [--que] [--wake] <target> <message>"))
+        console.log(c.bold.white("  Usage:") + c.dim(" cbg tell [--que] <target> <message>"))
         console.log()
         console.log(c.dim("  target:  session ID, topic name, or title substring"))
         console.log(c.dim("  message: text to send (remaining args joined with spaces)"))
         console.log(c.dim("  --que:   queue the message and deliver after the agent's"))
         console.log(c.dim("           current turn finishes (Stop hook). If the agent"))
         console.log(c.dim("           is already idle, delivers immediately."))
-        console.log(c.dim("  --wake:  for topic:<name>, start a session in that topic"))
-        console.log(c.dim("           if none is connected."))
+        console.log(c.dim("  A topic with no connected session gets one started first."))
         console.log()
         console.log(c.dim("  Examples:"))
         console.log(`    ${c.cyan("cbg tell MassCapybara")} ${c.dim('"check the test failures"')}`)
@@ -41,7 +39,7 @@ export async function runTell(args) {
     const { sendCliCommand } = await versionedImport("../helpers.js", import.meta)
     let reply
     try {
-        reply = await sendCliCommand("tell_session", { target, text, queueUntilIdle, wake })
+        reply = await sendCliCommand("tell_session", { target, text, queueUntilIdle })
     } catch (e) {
         console.error(c.red(`  ${e.message}`))
         Deno.exit(1)
