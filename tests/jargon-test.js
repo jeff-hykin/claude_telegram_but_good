@@ -21,6 +21,11 @@ Deno.test("jargon: a learned glossary term blocks on its own", () => {
     assertEquals(shouldBlockForJargon(found), true)
 })
 
+Deno.test("jargon: known words that look like code names (macOS, kHz) are not flagged", () => {
+    const found = findJargon("Built on macOS, the loop runs at 1 kHz on ARM.", { knownAcronyms: ["ARM", "kHz", "macOS"] })
+    assertEquals(found.terms, [])
+})
+
 Deno.test("done claims: bare 'fixed and live' is unproven; proof or an honest not-done passes", () => {
     assertEquals(isUnprovenDoneClaim("✅ Fixed and live on the dog. Undock works now."), true)
     assertEquals(isUnprovenDoneClaim("✅ Fixed. Video: /tmp/undock.mp4"), false)
