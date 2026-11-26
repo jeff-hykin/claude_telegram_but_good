@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1"
 import { findJargon, shouldBlockForJargon } from "../lib/pure/jargon.js"
 import { isUnprovenDoneClaim } from "../lib/pure/done-claims.js"
+import { isMissingPrLink } from "../lib/pure/pr-link.js"
 
 Deno.test("jargon: identifiers and unknown acronyms are found, commands/paths/branches are not", () => {
     const text = "Fixed: p_world now uses frobeniusDiff in the EKF.\n```\ndimos run unitree_go2\n```\nSee #5523 jeff/feat/sim_go2 and lib/pure/jargon.js"
@@ -32,4 +33,12 @@ Deno.test("done claims: bare 'fixed and live' is unproven; proof or an honest no
     assertEquals(isUnprovenDoneClaim("Fixed.\n```\ndimos run m20\n```\noutput: undocked in 4 s"), false)
     assertEquals(isUnprovenDoneClaim("Not done yet: the startup check still fails."), false)
     assertEquals(isUnprovenDoneClaim("Fixed and live.", { hasFiles: true }), false)
+})
+
+Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
+    assertEquals(isMissingPrLink("Pushed 7f3ac36 to jeff/beta/sim2."), true)
+    assertEquals(isMissingPrLink("Updated #5523 jeff/feat/sim_go2 with the rename."), true)
+    assertEquals(isMissingPrLink("Pushed: https://github.com/dimensionalOS/dimos/pull/5523 (jeff/feat/sim_go2)"), false)
+    assertEquals(isMissingPrLink("Committed locally, not pushed yet: waiting on your go."), false)
+    assertEquals(isMissingPrLink("The office scene renders at 45 fps now."), false)
 })
