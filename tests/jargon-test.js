@@ -43,4 +43,6 @@ Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
     assertEquals(isMissingPrLink("The office scene renders at 45 fps now."), false)
     assertEquals(isMissingPrLink("Running the sim tests on the tip now. Nothing gets pushed unless they pass."), false)
     assertEquals(isMissingPrLink("It will be pushed once you say go."), false)
+    assertEquals(isMissingPrLink("The first two PRs are done locally and all 81 sim2 tests pass. Nothing is pushed yet."), false)
+    assertEquals(isMissingPrLink("Nothing has been pushed; #5593 is unchanged."), false)
 })
