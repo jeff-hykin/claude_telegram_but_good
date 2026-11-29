@@ -45,4 +45,6 @@ Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
     assertEquals(isMissingPrLink("It will be pushed once you say go."), false)
     assertEquals(isMissingPrLink("The first two PRs are done locally and all 81 sim2 tests pass. Nothing is pushed yet."), false)
     assertEquals(isMissingPrLink("Nothing has been pushed; #5593 is unchanged."), false)
+    assertEquals(isMissingPrLink("👍 I'll send links as each branch is pushed."), false)
+    assertEquals(isMissingPrLink("A rigid body is a part that moves (a box that can be pushed)."), false)
 })
