@@ -33,6 +33,8 @@ Deno.test("done claims: bare 'fixed and live' is unproven; proof or an honest no
     assertEquals(isUnprovenDoneClaim("Fixed.\n```\ndimos run m20\n```\noutput: undocked in 4 s"), false)
     assertEquals(isUnprovenDoneClaim("Not done yet: the startup check still fails."), false)
     assertEquals(isUnprovenDoneClaim("Fixed and live.", { hasFiles: true }), false)
+    assertEquals(isUnprovenDoneClaim("Check-in: still waiting on your pick for the fix (a/b/c). The charge-enable works live."), false)
+    assertEquals(isUnprovenDoneClaim("Need your call on one solver design question. The cutoff change is complete offline."), false)
 })
 
 Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
@@ -52,4 +54,9 @@ Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
     assertEquals(isMissingPrLink("Links when both are pushed."), false)
     assertEquals(isMissingPrLink("GNC's rounds have pushed and pulled it."), false)
     assertEquals(isMissingPrLink("Pushed to beta (3698242). All 56 tests pass."), true)
+    assertEquals(isMissingPrLink("Found a lead in zenoh's issues: eclipse-zenoh/zenoh #2788 (plus #2787)."), false)
+    assertEquals(isMissingPrLink("Typo: the commit is 611d601, on jeff/fix/net_consumer_keys. Neither is pushed."), false)
+    assertEquals(isMissingPrLink("If a branch got pushed already, I'll delete it once main has the fixes."), false)
+    assertEquals(isMissingPrLink("Open PRs: #4613 jeff/feat/r1pro_nav_arms."), true)
+    assertEquals(isMissingPrLink("Updated PR #5524 with the fix."), true)
 })
