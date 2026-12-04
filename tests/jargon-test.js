@@ -59,4 +59,7 @@ Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
     assertEquals(isMissingPrLink("If a branch got pushed already, I'll delete it once main has the fixes."), false)
     assertEquals(isMissingPrLink("Open PRs: #4613 jeff/feat/r1pro_nav_arms."), true)
     assertEquals(isMissingPrLink("Updated PR #5524 with the fix."), true)
+    assertEquals(isMissingPrLink("A PR link is coming once it builds and tests pass."), true)
+    assertEquals(isMissingPrLink("Once the tests pass I'll open the PR."), true)
+    assertEquals(isMissingPrLink("Draft PR: https://github.com/dimensionalOS/dimos/pull/5670 (CI runs once tests are pushed)."), false)
 })
