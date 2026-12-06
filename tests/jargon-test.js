@@ -56,6 +56,8 @@ Deno.test("pr-link: a push or PR without its GitHub link is caught", () => {
     assertEquals(isMissingPrLink("Pushed to beta (3698242). All 56 tests pass."), true)
     assertEquals(isMissingPrLink("Found a lead in zenoh's issues: eclipse-zenoh/zenoh #2788 (plus #2787)."), false)
     assertEquals(isMissingPrLink("Typo: the commit is 611d601, on jeff/fix/net_consumer_keys. Neither is pushed."), false)
+    assertEquals(isMissingPrLink("The WIP is uncommitted on main and `jeff/feat/p2p_go` is deleted (it was never pushed)."), false)
+    assertEquals(isMissingPrLink("main has one older commit that has never been pushed."), false)
     assertEquals(isMissingPrLink("If a branch got pushed already, I'll delete it once main has the fixes."), false)
     assertEquals(isMissingPrLink("Open PRs: #4613 jeff/feat/r1pro_nav_arms."), true)
     assertEquals(isMissingPrLink("Updated PR #5524 with the fix."), true)
