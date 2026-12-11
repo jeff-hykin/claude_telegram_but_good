@@ -46,6 +46,31 @@ const TELEGRAM_MAX_MESSAGE_CHARS = 4096
 const MD_WRAPPER_OVERHEAD_CHARS = 20
 const TRUNCATION_PREFIX = "...\n"
 
+// Jeff's spec: after sending, keep editing the screen in every 5s for 10-20s.
+const LIVE_REFRESH_INTERVAL_MS = 5000
+const LIVE_WATCH_MS = 15000
+const LIVE_REFRESH_COUNT = LIVE_WATCH_MS / LIVE_REFRESH_INTERVAL_MS
+
+/** The synthetic /peek that re-renders into the message the last one sent. */
+function liveRefreshTimer(event, refreshesLeft) {
+    return {
+        delayMs: LIVE_REFRESH_INTERVAL_MS,
+        event: {
+            type: "chat_user_message",
+            chatId: event.chatId,
+            threadId: event.threadId ?? null,
+            chatType: event.chatType,
+            userId: event.userId,
+            username: event.username ?? null,
+            messageId: `peek_live_${Date.now()}`,
+            text: event.text,
+            peekRefreshesLeft: refreshesLeft,
+            sentMessageId: event.sentMessageId,
+            sentChatId: event.sentChatId,
+        },
+    }
+}
+
 /**
  * Wrap a single line to `maxWidth` columns, preserving its original
  * leading whitespace indent on continuation lines. Breaks at the last
@@ -90,110 +115,134 @@ export const commands = {
         if (!scope.allowed) { return { effects: [] } }
 
         const replyTo = replyToFromEvent(event, "cmd/peek")
-        const argText = (event.text ?? "").replace(/^\/peek\s*/, "").trim()
-        const args = argText.split(/\s+/).filter(Boolean)
-
-        let targetId = null
-        let width = DEFAULT_WIDTH
-        let height = DEFAULT_HEIGHT
-        let historyStart = DEFAULT_HISTORY_START
-        for (const arg of args) {
-            const kv = arg.match(/^([whl]|w|h|lines|width|height)=(\d+)$/i)
-            if (kv) {
-                const key = kv[1].toLowerCase()
-                const val = parseInt(kv[2], 10)
-                if (key === "w" || key === "width") { width = val }
-                else if (key === "h" || key === "height") { height = val }
-                else if (key === "l" || key === "lines") { historyStart = val }
-                continue
+        // A live refresh edits the first /peek's message, silently skipping a session that went away.
+        const isRefresh = event.sentMessageId != null && typeof event.peekRefreshesLeft === "number"
+        if (isRefresh) {
+            const out = await renderPeek(event, core, replyTo)
+            if (!out.text) { return { effects: [] } }
+            const effects = [{
+                type: "edit_telegram_message",
+                chatId: event.sentChatId,
+                messageId: event.sentMessageId,
+                text: out.text,
+                options: { parse_mode: "Markdown" },
+            }]
+            if (event.peekRefreshesLeft > 1) {
+                effects.push({ type: "set_timer", ...liveRefreshTimer(event, event.peekRefreshesLeft - 1) })
             }
-            if (/^\d+$/.test(arg)) {
-                historyStart = parseInt(arg, 10)
-            } else {
-                targetId = arg
-            }
+            return { effects }
         }
-
-        // A command center topic or a group chat already names its
-        // session, so peek that one rather than whatever has focus.
-        if (!targetId && scope.sessionId) {
-            dbg("PEEK", `chat ${event.chatId}/${event.threadId ?? "-"} → session ${scope.sessionId}`)
-            targetId = scope.sessionId
-        }
-
-        const sessionsMap = core.chatSessions ?? {}
-        const sessions = Object.values(sessionsMap)
-        let session = null
-        if (targetId) {
-            session = sessions.find(s => s.id === targetId)
-            if (!session) {
-                // The session may have just been spawned — its topic is
-                // already bound to this id (so we resolved it above), but
-                // its shim hasn't registered yet, so it's not in
-                // chatSessions. The dtach log exists from spawn time, so
-                // peek it directly by deriving the path from the id.
-                const logFile = paths.dtachLogFile(targetId)
-                if (existsSync(logFile)) {
-                    dbg("PEEK", `${targetId} not in chatSessions but log exists — peeking detached`)
-                    session = { id: targetId, dtachSocket: paths.dtachSockFile(targetId), title: null }
-                } else {
-                    return { effects: [sendEffect(replyTo, `Session "${targetId}" not found. Use /list_sessions to see available sessions.`)] }
-                }
-            }
-        } else {
-            const focusedId = core.chatState?.focusedSessionId
-            if (focusedId) {
-                session = sessions.find(s => s.id === focusedId)
-            }
-            if (!session && sessions.length > 0) {
-                session = sessions[0]
-            }
-        }
-        if (!session) { return { effects: [sendEffect(replyTo, "No active sessions.")] } }
-
-        const backend = backendForSession(session)
-        if (!backend.capabilities.screen) {
-            return { effects: [sendEffect(replyTo, `Session "${session.id}" runs on the "${backend.name}" backend, which has no screen to peek at.`)] }
-        }
-
-        let screen
-        let historyUsed = 0
-        try {
-            const out = await backend.readScreen({ session, width, height, historyStart })
-            if (!out.ok) {
-                return { effects: [sendEffect(replyTo, `Can't peek at "${session.id}": ${out.detail}`)] }
-            }
-            screen = smartWrap(out.screen, SMART_WRAP_WIDTH)
-            historyUsed = out.historyUsed ?? 0
-        } catch (e) {
-            dbg("PEEK", "readScreen failed:", e)
-            return { effects: [sendEffect(replyTo, `Failed to render session "${session.id}".`)] }
-        }
-        if (!screen.trim()) {
-            return { effects: [sendEffect(replyTo, `Session "${session.id}" rendered an empty screen.`)] }
-        }
-        // A screen snapshot is raw scrollback: filenames, the names of
-        // people in other chats, whatever the agent was reasoning about.
-        // It must never land in a chat the session is only listening to,
-        // even during an unlocked turn — it goes to the session's own
-        // command-center topic instead, where /peek output belongs.
-        let screenReplyTo = replyTo
-        if (listensToChat(session, event.chatId, core)) {
-            const ccTarget = heldReplyTarget(core, session.id)
-            if (ccTarget) {
-                dbg("PEEK", `${session.id} listens to ${event.chatId} — screen routed to its topic`)
-                screenReplyTo = ccTarget
-            }
-        }
-        const header = `${session.id}${session.title ? ` (${session.title})` : ""} [${width}x${height}, ${historyUsed}L]:`
-        let body = screen
-        const bodyBudget = TELEGRAM_MAX_MESSAGE_CHARS - header.length - MD_WRAPPER_OVERHEAD_CHARS
-        if (body.length > bodyBudget) {
-            body = TRUNCATION_PREFIX + body.slice(-(bodyBudget - TRUNCATION_PREFIX.length))
-        }
-
-        return {
-            effects: [sendEffect(screenReplyTo, `${escMd(header)}\n\`\`\`\n${body}\n\`\`\``, { parse_mode: "Markdown" })],
-        }
+        const out = await renderPeek(event, core, replyTo)
+        if (!out.text) { return { effects: out.effects } }
+        const send = sendEffect(out.replyTo, out.text, { parse_mode: "Markdown" })
+        send.afterSendTimer = liveRefreshTimer(event, LIVE_REFRESH_COUNT)
+        return { effects: [send] }
     },
+}
+
+/** The peeked session's screen as `{ text, replyTo }`, or `{ effects }` explaining why not. */
+async function renderPeek(event, core, replyTo) {
+    const argText = (event.text ?? "").replace(/^\/peek\s*/, "").trim()
+    const args = argText.split(/\s+/).filter(Boolean)
+
+    let targetId = null
+    let width = DEFAULT_WIDTH
+    let height = DEFAULT_HEIGHT
+    let historyStart = DEFAULT_HISTORY_START
+    for (const arg of args) {
+        const kv = arg.match(/^([whl]|w|h|lines|width|height)=(\d+)$/i)
+        if (kv) {
+            const key = kv[1].toLowerCase()
+            const val = parseInt(kv[2], 10)
+            if (key === "w" || key === "width") { width = val }
+            else if (key === "h" || key === "height") { height = val }
+            else if (key === "l" || key === "lines") { historyStart = val }
+            continue
+        }
+        if (/^\d+$/.test(arg)) {
+            historyStart = parseInt(arg, 10)
+        } else {
+            targetId = arg
+        }
+    }
+
+    // A command center topic or a group chat already names its
+    // session, so peek that one rather than whatever has focus.
+    if (!targetId && scope.sessionId) {
+        dbg("PEEK", `chat ${event.chatId}/${event.threadId ?? "-"} → session ${scope.sessionId}`)
+        targetId = scope.sessionId
+    }
+
+    const sessionsMap = core.chatSessions ?? {}
+    const sessions = Object.values(sessionsMap)
+    let session = null
+    if (targetId) {
+        session = sessions.find(s => s.id === targetId)
+        if (!session) {
+            // The session may have just been spawned — its topic is
+            // already bound to this id (so we resolved it above), but
+            // its shim hasn't registered yet, so it's not in
+            // chatSessions. The dtach log exists from spawn time, so
+            // peek it directly by deriving the path from the id.
+            const logFile = paths.dtachLogFile(targetId)
+            if (existsSync(logFile)) {
+                dbg("PEEK", `${targetId} not in chatSessions but log exists — peeking detached`)
+                session = { id: targetId, dtachSocket: paths.dtachSockFile(targetId), title: null }
+            } else {
+                return { effects: [sendEffect(replyTo, `Session "${targetId}" not found. Use /list_sessions to see available sessions.`)] }
+            }
+        }
+    } else {
+        const focusedId = core.chatState?.focusedSessionId
+        if (focusedId) {
+            session = sessions.find(s => s.id === focusedId)
+        }
+        if (!session && sessions.length > 0) {
+            session = sessions[0]
+        }
+    }
+    if (!session) { return { effects: [sendEffect(replyTo, "No active sessions.")] } }
+
+    const backend = backendForSession(session)
+    if (!backend.capabilities.screen) {
+        return { effects: [sendEffect(replyTo, `Session "${session.id}" runs on the "${backend.name}" backend, which has no screen to peek at.`)] }
+    }
+
+    let screen
+    let historyUsed = 0
+    try {
+        const out = await backend.readScreen({ session, width, height, historyStart })
+        if (!out.ok) {
+            return { effects: [sendEffect(replyTo, `Can't peek at "${session.id}": ${out.detail}`)] }
+        }
+        screen = smartWrap(out.screen, SMART_WRAP_WIDTH)
+        historyUsed = out.historyUsed ?? 0
+    } catch (e) {
+        dbg("PEEK", "readScreen failed:", e)
+        return { effects: [sendEffect(replyTo, `Failed to render session "${session.id}".`)] }
+    }
+    if (!screen.trim()) {
+        return { effects: [sendEffect(replyTo, `Session "${session.id}" rendered an empty screen.`)] }
+    }
+    // A screen snapshot is raw scrollback: filenames, the names of
+    // people in other chats, whatever the agent was reasoning about.
+    // It must never land in a chat the session is only listening to,
+    // even during an unlocked turn — it goes to the session's own
+    // command-center topic instead, where /peek output belongs.
+    let screenReplyTo = replyTo
+    if (listensToChat(session, event.chatId, core)) {
+        const ccTarget = heldReplyTarget(core, session.id)
+        if (ccTarget) {
+            dbg("PEEK", `${session.id} listens to ${event.chatId} — screen routed to its topic`)
+            screenReplyTo = ccTarget
+        }
+    }
+    const header = `${session.id}${session.title ? ` (${session.title})` : ""} [${width}x${height}, ${historyUsed}L]:`
+    let body = screen
+    const bodyBudget = TELEGRAM_MAX_MESSAGE_CHARS - header.length - MD_WRAPPER_OVERHEAD_CHARS
+    if (body.length > bodyBudget) {
+        body = TRUNCATION_PREFIX + body.slice(-(bodyBudget - TRUNCATION_PREFIX.length))
+    }
+
+    return { replyTo: screenReplyTo, text: `${escMd(header)}\n\`\`\`\n${body}\n\`\`\`` }
 }
