@@ -118,7 +118,7 @@ export const commands = {
         // A live refresh edits the first /peek's message, silently skipping a session that went away.
         const isRefresh = event.sentMessageId != null && typeof event.peekRefreshesLeft === "number"
         if (isRefresh) {
-            const out = await renderPeek(event, core, replyTo)
+            const out = await renderPeek(event, core, replyTo, scope)
             if (!out.text) { return { effects: [] } }
             const effects = [{
                 type: "edit_telegram_message",
@@ -132,7 +132,7 @@ export const commands = {
             }
             return { effects }
         }
-        const out = await renderPeek(event, core, replyTo)
+        const out = await renderPeek(event, core, replyTo, scope)
         if (!out.text) { return { effects: out.effects } }
         const send = sendEffect(out.replyTo, out.text, { parse_mode: "Markdown" })
         send.afterSendTimer = liveRefreshTimer(event, LIVE_REFRESH_COUNT)
@@ -141,7 +141,7 @@ export const commands = {
 }
 
 /** The peeked session's screen as `{ text, replyTo }`, or `{ effects }` explaining why not. */
-async function renderPeek(event, core, replyTo) {
+async function renderPeek(event, core, replyTo, scope) {
     const argText = (event.text ?? "").replace(/^\/peek\s*/, "").trim()
     const args = argText.split(/\s+/).filter(Boolean)
 
