@@ -55,7 +55,8 @@ const TOPIC_NAME = Deno.env.get("CBG_TOPIC_NAME") || null
 const INITIAL_PROMPT = Deno.env.get("CBG_INITIAL_PROMPT") || null
 
 const CODEX_BINARY = String(getConfigKey("codex_binary", "codex"))
-const CODEX_MODEL = String(getConfigKey("codex_model", "") || "")
+// Read per turn, so `cbg config codex_model ...` reaches running sessions.
+const codexModel = () => String(getConfigKey("codex_model", "") || "")
 const CODEX_SANDBOX = String(getConfigKey("codex_sandbox", "danger-full-access"))
 const CODEX_APPROVAL_POLICY = String(getConfigKey("codex_approval_policy", "never"))
 const TURN_TIMEOUT_MS = Number(getConfigKey("codex_turn_timeout_ms", 1_800_000))
@@ -97,6 +98,7 @@ function developerInstructions() {
 // ── Session state ─────────────────────────────────────────────────────
 
 let threadId = null
+let threadModel = null
 let currentTurnId = null
 /** Item ids we emitted PreToolUse for, so PostToolUse can't fire unpaired. */
 const spinning = new Set()
@@ -374,15 +376,16 @@ async function startThread() {
         approvalPolicy: CODEX_APPROVAL_POLICY,
         developerInstructions: developerInstructions(),
     }
-    if (CODEX_MODEL) {
-        params.model = CODEX_MODEL
+    if (codexModel()) {
+        params.model = codexModel()
     }
     const started = await codex.request("thread/start", params, 60_000)
     threadId = started?.thread?.id
     if (!threadId) {
         throw new Error(`thread/start returned no thread id: ${JSON.stringify(started).slice(0, 300)}`)
     }
-    const model = started.model || CODEX_MODEL || "default"
+    threadModel = started.model || codexModel() || null
+    const model = threadModel || "default"
     const sandbox = started.sandbox?.type || CODEX_SANDBOX
     transcript(`[thread] ${threadId} model=${model} sandbox=${sandbox}`)
 }
@@ -391,10 +394,15 @@ async function runTurn(text) {
     const completed = new Promise((resolve) => { turnDone = resolve })
     let result
     try {
-        result = await codex.request("turn/start", {
-            threadId,
-            input: [{ type: "text", text }],
-        }, TURN_TIMEOUT_MS)
+        const turnParams = { threadId, input: [{ type: "text", text }] }
+        const wantedModel = codexModel()
+        if (wantedModel && wantedModel !== threadModel) {
+            // turn/start's model sticks for the rest of the thread.
+            turnParams.model = wantedModel
+            transcript(`[model] ${threadModel ?? "default"} → ${wantedModel}`)
+            threadModel = wantedModel
+        }
+        result = await codex.request("turn/start", turnParams, TURN_TIMEOUT_MS)
     } catch (e) {
         const detail = e instanceof Error ? e.message : String(e)
         dbg("CODEX-RUNNER", "turn/start failed:", e)

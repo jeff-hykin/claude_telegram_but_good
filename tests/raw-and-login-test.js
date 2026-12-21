@@ -391,3 +391,41 @@ Deno.test("a dead session tells the user to retry instead of dropping the code",
     assertEquals(rawInputs(action).length, 0)
     assert(effectsOfType(action, "send_text_to_user")[0].text.includes("run /login again"))
 })
+
+// --- terminal-less backends (Codex) ------------------------------------------
+
+const CODEX = "TestCodex"
+function coreWithCodex() {
+    return makeCore({ chatState: { focusedSessionId: CODEX }, chatSessions: { [CODEX]: { id: CODEX, backend: "codex" } } })
+}
+const replyText = (action) => effectsOfType(action, "send_text_to_user").map((e) => e.text).join("\n")
+
+Deno.test("/raw on a Codex session sends the text as a message instead of refusing", () => {
+    const action = registry.get("raw")(userEvent("/raw hello codex"), coreWithCodex())
+    const sent = effectsOfType(action, "send_text_to_claude")
+    assertEquals(sent.length, 1)
+    assertEquals(sent[0].text, "hello codex")
+    assertEquals(sent[0].sessionId, CODEX)
+    assert(!replyText(action).includes("dtach"))
+})
+
+Deno.test("/ctrl+c on a Codex session interrupts the turn", () => {
+    const action = registry.get("ctrl")(userEvent("/ctrl+c"), coreWithCodex())
+    assertEquals(effectsOfType(action, "interrupt_session")[0].sessionId, CODEX)
+})
+
+Deno.test("arrow keys on a Codex session say it has no terminal", () => {
+    const action = registry.get("raw_up")(userEvent("/raw_up"), coreWithCodex())
+    assertEquals(rawInputs(action).length, 0)
+    assert(replyText(action).includes("runs on codex, which has no terminal"))
+})
+
+Deno.test("/compact on a Codex session names the backend, not a missing dtach socket", () => {
+    const action = registry.get("compact")(userEvent("/compact"), coreWithCodex())
+    assert(replyText(action).includes("runs on codex, which has no terminal"))
+})
+
+Deno.test("/cancel on a Codex session interrupts instead of failing on dtach", async () => {
+    const action = await registry.get("cancel")(userEvent("/cancel"), coreWithCodex())
+    assertEquals(effectsOfType(action, "interrupt_session")[0].sessionId, CODEX)
+})

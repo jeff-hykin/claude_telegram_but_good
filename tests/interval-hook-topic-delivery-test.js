@@ -87,3 +87,12 @@ Deno.test("topic delivery: resurrecting hands the new session what was queued fo
     const queue = action.stateChanges.chatState.messageQueue
     assertEquals(queue.map((entry) => [entry.targetSessionId, entry.content]), [[spawnedId, "Fixed yet?"], [spawnedId, "hello"]])
 })
+
+Deno.test("topic delivery: resurrecting a Codex topic spawns Codex, not the default backend", () => {
+    const core = makeCore({
+        chatState: { commandCenter: { threadMap: { "77": "DeadCodex" }, topicNames: { "77": "sim2" }, topicBackends: { "77": "codex" } } },
+        chatSessions: {},
+    })
+    const action = buildTopicDeliveryAction(core, "sim2", "hi")
+    assertEquals(effectsOfType(action, "spawn_dtach_session")[0].backend, "codex")
+})

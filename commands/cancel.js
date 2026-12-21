@@ -33,6 +33,7 @@ const { dbg } = await versionedImport("../lib/logging.js", import.meta)
 const { replyToFromEvent, sendEffect } = await versionedImport("../lib/pure/reply-to.js", import.meta)
 const { topicShellKey } = await versionedImport("../lib/pure/shell-cwd.js", import.meta)
 const { escapeMarkdown: esc } = await versionedImport("../lib/pure/markdown.js", import.meta)
+const { backendForSession } = await versionedImport("../lib/agent-backends/index.js", import.meta)
 
 export const tips = [
     "/cancel will stop the current request",
@@ -99,6 +100,17 @@ export const commands = {
         // current turn; the task pointer and nudge state stay set.
         if (focused.longTaskId) {
             dbg("CANCEL", `session ${focused.id} owns ${focused.longTaskId}; /cancel only sends ESC — use /task_cancel_ to cancel the task`)
+        }
+        if (!focused.dtachSocket && backendForSession(focused).capabilities.interrupt) {
+            // A Codex/local session has no terminal; its backend interrupts the turn itself.
+            const queueLen = (focused.pendingQueue ?? []).length
+            return {
+                stateChanges: { chatSessions: { [focused.id]: { pendingQueue: [] } } },
+                effects: [
+                    { type: "interrupt_session", sessionId: focused.id },
+                    sendEffect(replyTo, `Interrupted session ${focused.id}${queueLen > 0 ? ` (also cleared ${queueLen} queued message(s))` : ""}`),
+                ],
+            }
         }
         if (!focused.dtachSocket) {
             // Fail loud instead of SIGINT-ing the process. A session

@@ -13,6 +13,12 @@ import { versionedImport } from "../lib/version.js"
 const { dbg } = await versionedImport("../lib/logging.js", import.meta)
 const { resolveCommandSession, peekTimerEffect } = await versionedImport("../lib/command-session.js", import.meta)
 const { sendEffect } = await versionedImport("../lib/pure/reply-to.js", import.meta)
+const { backendForSession } = await versionedImport("../lib/agent-backends/index.js", import.meta)
+
+// No terminal (Codex/local): /raw text becomes a message, Ctrl+C an interrupt, other keys are refused.
+const hasTerminal = (session) => backendForSession(session).capabilities.rawInput && Boolean(session.dtachSocket)
+const noKeysEffect = (replyTo, session, what) =>
+    sendEffect(replyTo, `Session "${session.id}" runs on ${backendForSession(session).name}, which has no terminal to press ${what} in.`)
 
 export const tips = [
     "/raw <text> types text into the focused session char-by-char, then presses Enter.",
@@ -41,8 +47,9 @@ const ARROW_KEYS = {
 }
 
 const makeArrowCommand = (cmdName) => (event, core) => {
-    const { action, session } = resolveCommandSession(event, core, `cmd/${cmdName}`)
+    const { action, session, replyTo } = resolveCommandSession(event, core, `cmd/${cmdName}`, { needsTerminal: false })
     if (action) { return action }
+    if (!hasTerminal(session)) { return { effects: [noKeysEffect(replyTo, session, "arrow keys")] } }
 
     dbg("RAW", `sending ${cmdName} to session ${session.id}`)
     return {
@@ -59,7 +66,7 @@ const makeArrowCommand = (cmdName) => (event, core) => {
 // only captures `\w+`, so "/ctrl+b" arrives as command "ctrl" with "+b"
 // still in the text — the argument is parsed from the raw text here.
 const ctrlCommand = (event, core) => {
-    const { action, session, replyTo } = resolveCommandSession(event, core, "cmd/ctrl")
+    const { action, session, replyTo } = resolveCommandSession(event, core, "cmd/ctrl", { needsTerminal: false })
     if (action) { return action }
 
     const arg = (event.text ?? "").replace(/^\/\w+/, "").replace(/^[+\s_-]+/, "").trim().toLowerCase()
@@ -69,6 +76,11 @@ const ctrlCommand = (event, core) => {
 
     // Ctrl+letter is the letter's alphabet position as a raw byte (Ctrl+A
     // = 0x01 ... Ctrl+Z = 0x1a).
+    if (!hasTerminal(session)) {
+        if (arg !== "c") { return { effects: [noKeysEffect(replyTo, session, `Ctrl+${arg.toUpperCase()}`)] } }
+        dbg("RAW", `ctrl+c on terminal-less session ${session.id} → interrupt`)
+        return { effects: [{ type: "interrupt_session", sessionId: session.id }, peekTimerEffect(event, "ctrl")] }
+    }
     const byte = String.fromCharCode(arg.charCodeAt(0) - 96)
     dbg("RAW", `sending ctrl+${arg} to session ${session.id}`)
     return {
@@ -83,13 +95,24 @@ export const commands = {
     ctrl: ctrlCommand,
     crtl: ctrlCommand,
     raw: (event, core) => {
-        const { action, session } = resolveCommandSession(event, core, "cmd/raw")
+        const { action, session, replyTo } = resolveCommandSession(event, core, "cmd/raw", { needsTerminal: false })
         if (action) { return action }
 
         // Everything after the command name is the literal text to inject.
         // Preserve it verbatim — no trimming of internal whitespace. With no
         // argument the text is empty, which just sends the trailing Enter.
         const text = (event.text ?? "").replace(/^\/raw\s?/, "")
+
+        if (!hasTerminal(session)) {
+            if (text.trim() === "") { return { effects: [noKeysEffect(replyTo, session, "Enter")] } }
+            dbg("RAW", `sending ${text.length} chars to terminal-less session ${session.id} as a message`)
+            return {
+                effects: [
+                    { type: "send_text_to_claude", sessionId: session.id, text, kind: "prompt" },
+                    peekTimerEffect(event, "raw"),
+                ],
+            }
+        }
 
         dbg("RAW", `injecting ${text.length} chars to session ${session.id}`)
         return {
