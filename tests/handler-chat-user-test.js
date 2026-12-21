@@ -623,3 +623,22 @@ Deno.test("chat-user: a bare // is not a command — it stays plain text", async
     const action = await handle(baseEvent({ text: "//" }), core)
     assertEquals(effectsOfType(action, "send_raw_input_to_claude").length, 0)
 })
+
+Deno.test("chat-user: a forwarded /switch_<id> or !shell goes to the session as plain text", async () => {
+    for (const text of ["/switch_sess_b", "!ls", "//model"]) {
+        const core = makeCore({
+            chatState: { focusedSessionId: "sess_a" },
+            chatSessions: {
+                "sess_a": { id: "sess_a", _conn: {} },
+                "sess_b": { id: "sess_b", _conn: {}, title: "B" },
+            },
+        })
+        const action = await handle(baseEvent({ text, forwarded: true }), core)
+        assertEquals(get(action, "stateChanges.chatState.focusedSessionId"), undefined)
+        assertEquals(effectsOfType(action, "shell_command_spawn").length, 0)
+        const delivers = effectsOfType(action, "deliver_channel_event")
+        assertEquals(delivers.length, 1)
+        assertEquals(delivers[0].sessionId, "sess_a")
+        assertEquals(delivers[0].content, text)
+    }
+})

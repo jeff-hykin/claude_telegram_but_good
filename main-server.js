@@ -459,11 +459,37 @@ async function startChatBot(platform) {
         return null
     }
     const bot = new TelegramBot({ token })
+    // Plain text waits briefly for a back-to-back message and goes on as one prompt (lib/pure/message-bundling.js).
+    const heldByConversation = new Map()
+    const releaseHeld = (key, mergeBundledMessages) => {
+        const held = heldByConversation.get(key)
+        if (!held) { return }
+        heldByConversation.delete(key)
+        clearTimeout(held.timer)
+        enqueueEvent(mergeBundledMessages(held.events))
+    }
     bot.onMessage(async (ctx) => {
         try {
             const { translateTelegramMessage } = await versionedImport("./lib/pure/telegram-translator.js", import.meta)
+            const { BUNDLE_WAIT_MS, conversationKey, isBundleable, mergeBundledMessages } = await versionedImport("./lib/pure/message-bundling.js", import.meta)
             const events = translateTelegramMessage(ctx) ?? []
-            for (const ev of events) { enqueueEvent(ev) }
+            for (const ev of events) {
+                if (ev.type !== "chat_user_message") {
+                    enqueueEvent(ev)
+                    continue
+                }
+                const key = conversationKey(ev)
+                if (!isBundleable(ev)) {
+                    releaseHeld(key, mergeBundledMessages)
+                    enqueueEvent(ev)
+                    continue
+                }
+                const held = heldByConversation.get(key) ?? { events: [], timer: null }
+                clearTimeout(held.timer)
+                held.events.push(ev)
+                held.timer = setTimeout(() => releaseHeld(key, mergeBundledMessages), BUNDLE_WAIT_MS)
+                heldByConversation.set(key, held)
+            }
         } catch (e) {
             dbg("TG", "translator failed:", e)
         }
