@@ -11,6 +11,7 @@ import {
     agentTextFromTurn,
     usageFromTokenUsage,
     describeItem,
+    splitAttachments,
 } from "../lib/pure/codex-events.js"
 
 Deno.test("hookViewForItem: conversation items produce no spinner", () => {
@@ -157,4 +158,10 @@ Deno.test("describeItem: one transcript line per item type", () => {
     assertEquals(describeItem({ type: "mcpToolCall", server: "s", tool: "t" }), "[mcp] s/t")
     assertEquals(describeItem({ type: "webSearch", query: "deno" }), "[search] deno")
     assertEquals(describeItem({ type: "mystery" }), "[mystery]")
+})
+
+Deno.test("splitAttachments: ATTACH lines become files, the rest stays the reply", () => {
+    const { text, files } = splitAttachments("Here's the plot.\nATTACH: /tmp/plot.png\n`attach: out/report.pdf`", "/work/")
+    assertEquals(text, "Here's the plot.")
+    assertEquals(files, ["/tmp/plot.png", "/work/out/report.pdf"])
 })
