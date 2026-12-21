@@ -30,6 +30,7 @@ function printUsage() {
         ["config <key> <v>", "Set a config value (value is YAML-parsed)"],
         ["sessions",         "List active sessions (IDs, topics, titles)"],
         ["tell <target> msg","Send a message to a session (by ID, topic, or title)"],
+        ["send [-m msg] files","From inside a session: send files/text to its chat"],
         ["inbox latest <id>","Read latest message from an inbox (JSON output)"],
         ["task list",        "List long tasks (state, worker, orphan status)"],
         ["task cancel <id>", "Cancel a long task (same as /task_cancel_<id>)"],
@@ -101,6 +102,11 @@ switch (cmd) {
     case "tell": {
         const { runTell } = await versionedImport("./commands/tell.js", import.meta)
         await runTell(args)
+        break
+    }
+    case "send": {
+        const { runSend } = await versionedImport("./commands/send.js", import.meta)
+        await runSend(args)
         break
     }
     case "inbox": {

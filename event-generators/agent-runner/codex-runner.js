@@ -29,7 +29,7 @@
 //          CBG_TOPIC_NAME, CBG_INITIAL_PROMPT
 // ---------------------------------------------------------------------------
 
-import { appendFileSync, existsSync, writeFileSync } from "node:fs"
+import { appendFileSync, writeFileSync } from "node:fs"
 import { paths } from "../../lib/paths.js"
 import { dbg } from "../../lib/logging.js"
 import { getConfigKey } from "../../lib/config-manager.js"
@@ -42,7 +42,6 @@ import {
     agentTextFromTurn,
     usageFromTokenUsage,
     describeItem,
-    splitAttachments,
 } from "../../lib/pure/codex-events.js"
 
 const SESSION_ID = Deno.env.get("CBG_SESSION_ID")
@@ -90,8 +89,7 @@ function developerInstructions() {
         "silently and never end one with only a tool call. Keep that final message",
         "short and conversational — this is a chat window on a phone, not a report.",
         "",
-        "To send the person a file or image, put a line `ATTACH: /absolute/path`",
-        "in that final message (one line per file); it arrives as a Telegram attachment.",
+        "To send them a file or image, run `cbg send [-m \"caption\"] <file> ...`.",
         "",
         "Nobody can answer an approval prompt or a clarifying question mid-turn;",
         "questions only reach them once your turn ends.",
@@ -344,13 +342,9 @@ async function finishTurn(turn) {
  * this backend has to avoid, so hand the rejection back to Codex once and
  * let it rewrite. Once, not in a loop: the rewrite is a whole extra turn.
  */
-async function deliverReply(fullText, isRewrite = false) {
-    const split = splitAttachments(fullText, SESSION_CWD)
-    const files = split.files.filter((path) => existsSync(path))
-    const missing = split.files.filter((path) => !existsSync(path))
-    const text = [split.text, ...missing.map((path) => `(could not attach ${path}: no such file)`)].filter(Boolean).join("\n\n")
-    transcript(`[reply] ${text.slice(0, 400)}${files.length > 0 ? ` [files: ${files.join(", ")}]` : ""}`)
-    const result = await link.callTool("reply", { chat_id: lastInbound.chatId, text, ...(files.length > 0 ? { files } : {}) })
+async function deliverReply(text, isRewrite = false) {
+    transcript(`[reply] ${text.slice(0, 400)}`)
+    const result = await link.callTool("reply", { chat_id: lastInbound.chatId, text })
     if (!result?.isError) { return }
     const detail = result.content?.map((part) => part.text).join("\n") || "rejected with no detail"
     transcript(`[reply-rejected] ${detail.slice(0, 300)}`)
