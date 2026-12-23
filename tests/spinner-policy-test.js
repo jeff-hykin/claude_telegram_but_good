@@ -513,3 +513,31 @@ spinnerTest("spinner:collapse — a new spinner shrinks the previous one to a bu
     assert(!bot.calls.some(c => c.method === "sendText"), "expanding must not send a message")
     cleanup()
 })
+
+spinnerTest("spinner:view — a live spinner shows only the newest tool call; show all lists every call, hide collapses it", async () => {
+    const { toggleSpinnerDetails } = await import("../lib/spinner.js")
+    const bot = fakeBot()
+    bot.sendText = async (chatId, text, options) => {
+        bot.calls.push({ method: "sendText", chatId, text, options })
+        return { messageId: "300" }
+    }
+    const core = makeCore({ chatSessions: { "sess-v": { id: "sess-v", _conn: {} } }, bot })
+    await applySpinnerPolicy({ type: "chat_user_message", chatId: "78", threadId: 6, ts: 1 }, { effects: [{ type: "deliver_channel_event", sessionId: "sess-v", content: "hi" }] }, core)
+    const tool = (id, command) => applySpinnerPolicy({ type: "claude_hook_pre_tool_use", sessionId: "sess-v", toolName: "Bash", inputPreview: JSON.stringify({ command }), toolUseId: id }, null, core)
+    const lastEdit = () => bot.calls.filter(c => c.method === "editText").at(-1)
+
+    await tool("t1", "echo first_call")
+    await tool("t2", "echo second_call")
+    assert(lastEdit().text.includes("second_call") && !lastEdit().text.includes("first_call"), "only the newest call shows")
+    assertEquals(lastEdit().options.buttons[0].map(b => b.callbackData), ["spin:show:300", "spin:hide:300"])
+
+    await toggleSpinnerDetails({ chatId: "78", messageId: "300", expand: true, queryId: "q" }, core)
+    await tool("t3", "echo third_call")
+    assert(["first_call", "second_call", "third_call"].every(c => lastEdit().text.includes(c)), "show all stays on as calls arrive")
+    assertEquals(lastEdit().options.buttons[0].map(b => b.callbackData), ["spin:hide:300"])
+
+    await toggleSpinnerDetails({ chatId: "78", messageId: "300", expand: false, queryId: "q" }, core)
+    await tool("t4", "echo fourth_call")
+    assertEquals(lastEdit().text, "🔧 4 tool calls")
+    cleanup()
+})
