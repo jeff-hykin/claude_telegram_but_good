@@ -71,8 +71,7 @@ dbg(
     "session:", data?.session_id ?? null,
 )
 
-// Jeff's standing code rules gate `git commit`/`git push` right here, without the daemon, so a slow or
-// restarting daemon can't skip them (lib/standards-gate.js). Fails open on any error.
+// Jeff's code rules gate git commit/push here, without the daemon, so a down daemon can't skip them; fails open.
 if (data?.hook_event_name === "PreToolUse" && data?.tool_name === "Bash" && /\bgit\b/.test(data?.tool_input?.command ?? "")) {
     try {
         const { standardsGate } = await versionedImport("../../lib/standards-gate.js", import.meta)

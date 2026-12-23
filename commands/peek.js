@@ -166,8 +166,7 @@ async function renderPeek(event, core, replyTo, scope) {
         }
     }
 
-    // A command center topic or a group chat already names its
-    // session, so peek that one rather than whatever has focus.
+    // A command center topic or group chat names its session, so peek that one rather than the focused one.
     if (!targetId && scope.sessionId) {
         dbg("PEEK", `chat ${event.chatId}/${event.threadId ?? "-"} → session ${scope.sessionId}`)
         targetId = scope.sessionId
@@ -179,11 +178,7 @@ async function renderPeek(event, core, replyTo, scope) {
     if (targetId) {
         session = sessions.find(s => s.id === targetId)
         if (!session) {
-            // The session may have just been spawned — its topic is
-            // already bound to this id (so we resolved it above), but
-            // its shim hasn't registered yet, so it's not in
-            // chatSessions. The dtach log exists from spawn time, so
-            // peek it directly by deriving the path from the id.
+            // Just spawned and not registered yet: its dtach log exists from spawn time, so peek that.
             const logFile = paths.dtachLogFile(targetId)
             if (existsSync(logFile)) {
                 dbg("PEEK", `${targetId} not in chatSessions but log exists — peeking detached`)
@@ -224,11 +219,7 @@ async function renderPeek(event, core, replyTo, scope) {
     if (!screen.trim()) {
         return { effects: [sendEffect(replyTo, `Session "${session.id}" rendered an empty screen.`)] }
     }
-    // A screen snapshot is raw scrollback: filenames, the names of
-    // people in other chats, whatever the agent was reasoning about.
-    // It must never land in a chat the session is only listening to,
-    // even during an unlocked turn — it goes to the session's own
-    // command-center topic instead, where /peek output belongs.
+    // Raw scrollback never lands in a chat the session only listens to; it goes to the session's own topic.
     let screenReplyTo = replyTo
     if (listensToChat(session, event.chatId, core)) {
         const ccTarget = heldReplyTarget(core, session.id)
