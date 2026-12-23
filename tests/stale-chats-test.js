@@ -167,3 +167,17 @@ Deno.test("a background-task notice for a fresh session, or any other prompt, pa
         assertEquals(action.effects.map((e) => [e.type, e.message?.block]), [["ipc_respond", false]])
     }
 })
+
+Deno.test("a helper agent's tool calls don't make an idle stale session look mid-turn", async () => {
+    const postTool = (await import("../lib/event-handlers/claude-hook-post-tool-use.js")).default
+    const core = coreWith(Date.now() - 2 * HOUR)
+    const call = { type: "claude_hook_post_tool_use", sessionId: "Old", toolName: "Bash", toolUseId: "t1", inputPreview: "echo hi", ts: Date.now() }
+    const fromHelper = postTool({ ...call, agentId: "a5da591c6d008a3aa" }, core)
+    assertEquals(fromHelper.stateChanges.chatSessions.Old.lastToolAt, undefined)
+    core.chatSessions.Old = { ...core.chatSessions.Old, ...fromHelper.stateChanges.chatSessions.Old }
+    const action = promptSubmit({ type: "claude_hook_user_prompt_submit", sessionId: "Old", prompt: NOTICE, _conn: fakeConn() }, core)
+    assertEquals(action.effects[0].message.block, true, "the helper's notice still goes to a fresh session")
+
+    const fromSession = postTool({ ...call, agentId: null }, core)
+    assertEquals(fromSession.stateChanges.chatSessions.Old.lastToolAt, call.ts)
+})
