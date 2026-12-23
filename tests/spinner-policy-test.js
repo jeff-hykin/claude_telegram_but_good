@@ -472,7 +472,7 @@ spinnerTest("spinner:policy is a no-op on unrelated event types", async () => {
 
 // ── collapse ─────────────────────────────────────────────────────────
 
-spinnerTest("spinner:collapse — a new spinner shrinks the previous one to a button that expands in place", async () => {
+spinnerTest("spinner:collapse — a finished request shrinks its spinner to a button that expands in place", async () => {
     const { toggleSpinnerDetails } = await import("../lib/spinner.js")
     const bot = fakeBot()
     let nextId = 100
@@ -490,18 +490,17 @@ spinnerTest("spinner:collapse — a new spinner shrinks the previous one to a bu
 
     await applySpinnerPolicy(userMessage, routed, core)
     await applySpinnerPolicy({ type: "claude_hook_pre_tool_use", sessionId: "sess-c", toolName: "Bash", inputPreview: JSON.stringify({ command: "ls" }), toolUseId: "t1" }, null, core)
-    await applySpinnerPolicy({ type: "claude_hook_stop", sessionId: "sess-c" }, { effects: [] }, core)
     bot.calls.length = 0
-    await applySpinnerPolicy(userMessage, routed, core)
+    await applySpinnerPolicy({ type: "claude_hook_stop", sessionId: "sess-c" }, { effects: [] }, core)
 
     const collapse = bot.calls.find(c => c.method === "editText" && c.messageId === "100")
     assert(collapse, "previous spinner was not edited")
     assertEquals(collapse.text, "🔧 1 tool call")
     assertEquals(collapse.options.buttons[0][0].callbackData, "spin:show:100")
 
-    // A spinner with no tool calls is just deleted when the next one starts.
-    await applySpinnerPolicy({ type: "claude_hook_stop", sessionId: "sess-c" }, { effects: [] }, core)
+    // A spinner with no tool calls is just deleted when its request finishes.
     await applySpinnerPolicy(userMessage, routed, core)
+    await applySpinnerPolicy({ type: "claude_hook_stop", sessionId: "sess-c" }, { effects: [] }, core)
     assert(bot.calls.some(c => c.method === "deleteMessage" && String(c.messageId) === "101"))
 
     bot.calls.length = 0
